@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Melodic Harmoniser v2.0</title>
+<!-- REQ-17: ABC.js from CDN -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/abcjs/6.2.3/abcjs-basic-min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --cream: #f5f0e8;
+    --ink: #1a1410;
+    --ink-light: #3d3328;
+    --ink-muted: #7a6e5f;
+    --rust: #8b3a1a;
+    --gold: #b8860b;
+    --purple: #5c3d7a;
+    --staff-line: #c8bfaa;
+    --border: #d4c9b0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--cream); color: var(--ink);
+    font-family: 'Cormorant Garamond', serif;
+    min-height: 100vh; position: relative; overflow-x: hidden;
+  }
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background-image: repeating-linear-gradient(transparent,transparent 27px,var(--staff-line) 27px,var(--staff-line) 28px);
+    opacity: 0.3; pointer-events: none; z-index: 0;
+  }
+  body::after {
+    content: ''; position: fixed; left: 72px; top: 0; bottom: 0;
+    width: 1px; background: rgba(180,100,60,0.2); pointer-events: none; z-index: 0;
+  }
+  .container { max-width: 900px; margin: 0 auto; padding: 60px 40px 80px 96px; position: relative; z-index: 1; }
+
+  /* Header */
+  header { margin-bottom: 52px; border-bottom: 2px solid var(--ink); padding-bottom: 24px; position: relative; }
+  .opus-label { font-size: 11px; letter-spacing: 0.25em; text-transform: uppercase; color: var(--rust); margin-bottom: 10px; font-family: 'JetBrains Mono', monospace; font-weight: 300; }
+  h1 { font-size: clamp(36px,5vw,58px); font-weight: 300; line-height: 1.05; letter-spacing: -0.01em; }
+  h1 em { font-style: italic; color: var(--rust); }
+  .subtitle { font-size: 16px; color: var(--ink-muted); margin-top: 10px; font-style: italic; font-weight: 300; }
+  .version-badge { display: inline-block; font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 2px 8px; background: var(--rust); color: var(--cream); letter-spacing: 0.1em; margin-left: 10px; vertical-align: middle; }
+  .clef-deco { position: absolute; right: 0; top: 0; font-size: 80px; color: var(--ink); opacity: 0.06; line-height: 1; pointer-events: none; }
+
+  /* Section */
+  .section { margin-bottom: 36px; }
+  .section-label { font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--rust); margin-bottom: 12px; font-family: 'JetBrains Mono', monospace; font-weight: 400; display: flex; align-items: center; gap: 10px; }
+  .section-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* Tabs — REQ-01 */
+  .input-tabs { display: flex; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .input-tab { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; padding: 8px 18px; cursor: pointer; border: none; background: none; color: var(--ink-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.2s; white-space: nowrap; }
+  .input-tab.active { color: var(--rust); border-bottom-color: var(--rust); }
+  .input-tab:hover:not(.active) { color: var(--ink-light); }
+  .input-panel { display: none; }
+  .input-panel.active { display: block; }
+
+  /* Textarea */
+  textarea, .song-input { width: 100%; background: rgba(255,255,255,0.6); border: 1px solid var(--border); border-radius: 2px; padding: 16px 18px; font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 300; color: var(--ink); line-height: 1.7; outline: none; transition: border-color 0.2s, background 0.2s; }
+  textarea { resize: vertical; min-height: 140px; }
+  .song-input { font-family: 'Cormorant Garamond', serif; font-size: 20px; font-weight: 300; font-style: italic; padding: 18px 20px; }
+  textarea:focus, .song-input:focus { border-color: var(--rust); background: rgba(255,255,255,0.9); }
+  textarea::placeholder, .song-input::placeholder { color: var(--ink-muted); font-style: italic; }
+
+  /* Hint */
+  .hint { font-size: 13px; color: var(--ink-muted); margin-top: 10px; font-style: italic; line-height: 1.6; }
+  .hint code { font-family: 'JetBrains Mono', monospace; font-size: 12px; background: rgba(0,0,0,0.05); padding: 1px 5px; border-radius: 2px; font-style: normal; color: var(--rust); }
+  .knowledge-note { margin-top: 12px; padding: 10px 14px; background: rgba(139,58,26,0.06); border-left: 2px solid var(--rust); font-size: 13px; color: var(--ink-muted); font-style: italic; line-height: 1.5; }
+
+  /* Examples */
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .example-btn { font-family: 'Cormorant Garamond', serif; font-size: 14px; font-style: italic; background: rgba(139,58,26,0.07); border: 1px solid rgba(139,58,26,0.2); color: var(--rust); padding: 5px 14px; border-radius: 20px; cursor: pointer; transition: all 0.2s; }
+  .example-btn:hover { background: var(--rust); color: var(--cream); }
+
+  /* Upload */
+  .upload-zone { border: 1.5px dashed var(--border); border-radius: 2px; background: rgba(255,255,255,0.4); padding: 40px 24px; text-align: center; cursor: pointer; transition: all 0.2s; position: relative; }
+  .upload-zone:hover, .upload-zone.drag-over { border-color: var(--rust); background: rgba(139,58,26,0.04); }
+  .upload-zone input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .upload-icon { font-size: 36px; margin-bottom: 12px; opacity: 0.4; }
+  .upload-label { font-size: 16px; font-style: italic; color: var(--ink-muted); margin-bottom: 6px; }
+  .upload-sub { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--ink-muted); letter-spacing: 0.1em; }
+  .image-preview { display: none; margin-top: 16px; }
+  .image-preview img { max-width: 100%; max-height: 300px; border: 1px solid var(--border); display: block; }
+  .image-preview-label { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--ink-muted); margin-bottom: 8px; letter-spacing: 0.1em; text-transform: uppercase; }
+  .remove-image { display: inline-block; margin-top: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--rust); cursor: pointer; text-decoration: underline; background: none; border: none; }
+
+  /* Button */
+  .analyse-btn { display: flex; align-items: center; gap: 12px; background: var(--ink); color: var(--cream); border: none; padding: 14px 32px; font-family: 'Cormorant Garamond', serif; font-size: 18px; font-weight: 400; letter-spacing: 0.05em; cursor: pointer; transition: all 0.2s; margin-top: 4px; }
+  .analyse-btn:hover:not(:disabled) { background: var(--rust); transform: translateY(-1px); }
+  .analyse-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 0.8s linear infinite; display: none; flex-shrink: 0; }
+  .analyse-btn.loading .spinner { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .status-msg { margin-top: 12px; font-size: 13px; font-style: italic; color: var(--ink-muted); min-height: 20px; }
+  .error-box { background: rgba(139,58,26,0.08); border: 1px solid rgba(139,58,26,0.3); border-left: 3px solid var(--rust); padding: 16px 20px; font-style: italic; color: var(--rust); margin-top: 16px; display: none; line-height: 1.5; font-size: 14px; }
+
+  /* Results */
+  #results { display: none; animation: fadeIn 0.5s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; } }
+  .result-card { background: rgba(255,255,255,0.55); border: 1px solid var(--border); border-left: 3px solid var(--rust); padding: 24px 28px; margin-bottom: 20px; }
+  .card-title { font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--rust); font-family: 'JetBrains Mono', monospace; margin-bottom: 16px; font-weight: 400; }
+  .key-display { font-size: 42px; font-weight: 300; line-height: 1; margin-bottom: 6px; }
+  .key-sub { font-size: 15px; color: var(--ink-muted); font-style: italic; }
+  .cadence-list { display: flex; flex-direction: column; gap: 12px; }
+  .cadence-item { display: grid; grid-template-columns: 180px 1fr; gap: 16px; align-items: baseline; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .cadence-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .cadence-type { font-size: 14px; font-weight: 500; color: var(--rust); }
+  .cadence-detail { font-size: 15px; color: var(--ink-light); font-style: italic; line-height: 1.5; }
+  .mod-list { display: flex; flex-wrap: wrap; gap: 10px; }
+  .mod-pill { background: rgba(139,58,26,0.08); border: 1px solid rgba(139,58,26,0.2); color: var(--rust); padding: 6px 14px; font-size: 14px; border-radius: 2px; font-style: italic; }
+  .mod-pill span { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-style: normal; opacity: 0.7; margin-left: 6px; }
+  .harmony-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .harmony-table th { text-align: left; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 400; letter-spacing: 0.15em; text-transform: uppercase; color: var(--ink-muted); padding: 0 12px 10px 0; border-bottom: 1px solid var(--border); }
+  .harmony-table td { padding: 10px 12px 10px 0; border-bottom: 1px solid rgba(212,201,176,0.5); vertical-align: top; line-height: 1.5; }
+  .harmony-table tr:last-child td { border-bottom: none; }
+  .chord-sym { font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--rust); font-weight: 500; }
+  .bass-note { font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--gold); }
+  .prose { font-size: 16px; line-height: 1.8; color: var(--ink-light); font-weight: 300; }
+  .prose strong { font-weight: 600; color: var(--ink); }
+  .prose em { color: var(--rust); }
+
+  /* Circle of Fifths — REQ-06 through REQ-16 */
+  .cof-card { background: rgba(255,255,255,0.55); border: 1px solid var(--border); border-left: 3px solid var(--rust); padding: 24px 28px; margin-bottom: 20px; }
+  .cof-inner { display: flex; align-items: flex-start; gap: 32px; flex-wrap: wrap; }
+  #cof-svg-container { flex: 0 0 auto; width: min(340px, 100%); }
+  #cof-svg-container svg { width: 100%; height: auto; }
+  .cof-legend { flex: 1; min-width: 160px; padding-top: 8px; }
+  .cof-legend-title { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-muted); margin-bottom: 12px; }
+  .cof-legend-item { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 14px; color: var(--ink-light); }
+  .cof-swatch { width: 14px; height: 14px; border-radius: 2px; flex-shrink: 0; }
+  .cof-tooltip { position: fixed; background: var(--ink); color: var(--cream); font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 5px 10px; border-radius: 2px; pointer-events: none; display: none; z-index: 100; white-space: nowrap; }
+
+  /* Music notation — REQ-17 through REQ-24 */
+  #notation-section { display: none; }
+  .notation-fallback { font-style: italic; color: var(--ink-muted); font-size: 14px; padding: 12px 0; }
+  #notation-container { margin-top: 8px; overflow-x: auto; }
+  #notation-container svg { max-width: 100%; }
+  /* Override ABC.js default white background to match our cream theme */
+  #notation-container .abcjs-container { background: transparent !important; }
+
+  .footnote { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 13px; color: var(--ink-muted); font-style: italic; line-height: 1.6; }
+
+  @media (max-width: 640px) {
+    .container { padding: 40px 20px 60px; }
+    body::after { display: none; }
+    .cadence-item { grid-template-columns: 1fr; gap: 6px; }
+    .cof-inner { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<div class="cof-tooltip" id="cof-tooltip"></div>
+<div class="container">
+
+  <header>
+    <div class="clef-deco">𝄞</div>
+    <div class="opus-label">Classical Harmony Analysis <span class="version-badge">v2.0</span></div>
+    <h1>Melodic<br><em>Harmoniser</em></h1>
+    <p class="subtitle">Cadence analysis · Circle of Fifths · Music notation · Classical improvisation</p>
+  </header>
+
+  <!-- INPUT SECTION — REQ-01 -->
+  <div class="section">
+    <div class="section-label">Melody Input</div>
+
+    <div class="input-tabs">
+      <button class="input-tab active" id="tab-text"    onclick="switchTab('text')">✎ ABC Notation</button>
+      <button class="input-tab"        id="tab-image"   onclick="switchTab('image')">⊞ Photo of Score</button>
+      <button class="input-tab"        id="tab-song"    onclick="switchTab('song')">♩ Song Name</button>
+    </div>
+
+    <!-- ABC text panel -->
+    <div class="input-panel active" id="panel-text">
+      <textarea id="melody-input" placeholder="Paste your melody in ABC notation here…
+
+Example:
+X:1
+T:Ode to Joy
+M:4/4
+L:1/8
+K:C
+E E F G | G F E D | C C D E | E3 D2 |"></textarea>
+      <p class="hint">Enter in <strong>ABC notation</strong>. Not sure? Load an example below, or describe it in plain English.</p>
+      <div class="examples">
+        <button class="example-btn" onclick="loadExample('ode')">Ode to Joy</button>
+        <button class="example-btn" onclick="loadExample('greensleeves')">Greensleeves</button>
+        <button class="example-btn" onclick="loadExample('minuet')">Bach Minuet in G</button>
+        <button class="example-btn" onclick="loadExample('sospiro')">Un Sospiro (Liszt)</button>
+      </div>
+    </div>
+
+    <!-- Image panel -->
+    <div class="input-panel" id="panel-image">
+      <div class="upload-zone" id="upload-zone"
+           ondragover="event.preventDefault();this.classList.add('drag-over')"
+           ondragleave="this.classList.remove('drag-over')"
+           ondrop="handleDrop(event)">
+        <input type="file" id="score-image" accept="image/*" onchange="handleImageSelect(event)">
+        <div class="upload-icon">𝄞</div>
+        <div class="upload-label">Photograph or scan of sheet music</div>
+        <div class="upload-sub">Click to browse · or drag &amp; drop · JPG, PNG, WEBP</div>
+      </div>
+      <div class="image-preview" id="image-preview">
+        <div class="image-preview-label">Selected score</div>
+        <img id="preview-img" src="" alt="Score preview">
+        <br><button class="remove-image" onclick="clearImage()">✕ Remove image</button>
+      </div>
+      <p class="hint" style="margin-top:14px;">Claude reads key signature, time signature and all notes from your photo. Multi-staff scores are fine.</p>
+    </div>
+
+    <!-- Song Name panel — REQ-02, REQ-03, REQ-04 -->
+    <div class="input-panel" id="panel-song">
+      <input type="text" class="song-input" id="song-input"
+             placeholder="e.g. Happy Birthday, Für Elise, Moonlight Sonata…">
+      <div class="knowledge-note">
+        ♩ Results are drawn from Claude's training knowledge. Well-known classical and popular melodies work best. Results may vary for very obscure pieces.
+      </div>
+      <div class="examples" style="margin-top:14px;">
+        <button class="example-btn" onclick="loadSong('Happy Birthday')">Happy Birthday</button>
+        <button class="example-btn" onclick="loadSong('Für Elise')">Für Elise</button>
+        <button class="example-btn" onclick="loadSong('Moonlight Sonata')">Moonlight Sonata</button>
+        <button class="example-btn" onclick="loadSong('Scarborough Fair')">Scarborough Fair</button>
+      </div>
+    </div>
+  </div>
+
+  <button class="analyse-btn" id="analyse-btn" onclick="analyse()">
+    <div class="spinner"></div>
+    <span id="btn-text">Analyse &amp; Harmonise</span>
+  </button>
+  <div class="status-msg" id="status-msg"></div>
+  <div class="error-box" id="error-box"></div>
+
+  <!-- RESULTS -->
+  <div id="results">
+    <br>
+    <div class="section-label">Analysis</div>
+
+    <!-- Key, Mode, Modulations -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px;">
+      <div class="result-card">
+        <div class="card-title">Key &amp; Mode</div>
+        <div class="key-display" id="res-key">—</div>
+        <div class="key-sub" id="res-mode"></div>
+      </div>
+      <div class="result-card">
+        <div class="card-title">Modulations</div>
+        <div id="res-modulations"></div>
+      </div>
+    </div>
+
+    <!-- Circle of Fifths — REQ-06 through REQ-16 -->
+    <div class="cof-card" id="cof-card">
+      <div class="card-title">Circle of Fifths</div>
+      <div class="cof-inner">
+        <div id="cof-svg-container"></div>
+        <div class="cof-legend">
+          <div class="cof-legend-title">Legend</div>
+          <div class="cof-legend-item"><div class="cof-swatch" style="background:var(--rust)"></div> Tonic key</div>
+          <div class="cof-legend-item"><div class="cof-swatch" style="background:var(--gold)"></div> Related chords</div>
+          <div class="cof-legend-item"><div class="cof-swatch" style="background:var(--purple)"></div> Modulation target</div>
+          <div class="cof-legend-item"><div class="cof-swatch" style="background:rgba(200,191,170,0.5);border:1px solid var(--border)"></div> Unrelated</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cadences -->
+    <div class="result-card" style="margin-bottom:20px;">
+      <div class="card-title">Cadences</div>
+      <div class="cadence-list" id="res-cadences"></div>
+    </div>
+
+    <div class="section-label">Harmonisation</div>
+
+    <!-- Harmony table -->
+    <div class="result-card" style="margin-bottom:20px;">
+      <div class="card-title">Chord-by-Chord Guide</div>
+      <table class="harmony-table">
+        <thead><tr>
+          <th style="width:16%">Bar / Phrase</th>
+          <th style="width:24%">Chord</th>
+          <th style="width:12%">Bass</th>
+          <th>Function &amp; Notes</th>
+        </tr></thead>
+        <tbody id="res-harmony"></tbody>
+      </table>
+    </div>
+
+    <!-- Music notation — REQ-17 through REQ-24 -->
+    <div class="result-card" id="notation-section">
+      <div class="card-title">Sample Harmonised Excerpt</div>
+      <div id="notation-container"></div>
+      <div class="notation-fallback" id="notation-fallback" style="display:none"></div>
+    </div>
+
+    <!-- Improvisation & Voice Leading -->
+    <div class="result-card" style="margin-bottom:20px;">
+      <div class="card-title">Improvisation Approach</div>
+      <div class="prose" id="res-approach"></div>
+    </div>
+    <div class="result-card">
+      <div class="card-title">Voice Leading Tips</div>
+      <div class="prose" id="res-voiceleading"></div>
+    </div>
+  </div>
+
+  <div class="footnote">Melodic Harmoniser v2.0 · Powered by Claude · Grade 8 / Diploma level · Classical &amp; late-Romantic</div>
+</div>
+
+<script>
+'use strict';
+
+// ================================================================
+// CIRCLE OF FIFTHS — REQ-06 through REQ-16, REQ-31 through REQ-34
+// ================================================================
+
+// REQ-31: Key-to-position mapping (clockwise, C at top)
+const COF_MAJOR = ['C','G','D','A','E','B','F♯/G♭','D♭','A♭','E♭','B♭','F'];
+const COF_MINOR = ['Am','Em','Bm','F♯m','C♯m','G♯m','E♭m','B♭m','Fm','Cm','Gm','Dm'];
+
+// REQ-33: Enharmonic normalisation map
+const ENHARMONIC = {
+  'c':'C','c#':'Db','db':'Db','d':'D','d#':'Eb','eb':'Eb','e':'E',
+  'f':'F','f#':'F#','gb':'F#','g':'G','g#':'Ab','ab':'Ab','a':'A',
+  'a#':'Bb','bb':'Bb','b':'B',
+  'c major':'C','g major':'G','d major':'D','a major':'A','e major':'E',
+  'b major':'B','f# major':'F#','f-sharp major':'F#','gb major':'F#','g-flat major':'F#',
+  'db major':'Db','d-flat major':'Db','c# major':'Db','c-sharp major':'Db',
+  'ab major':'Ab','a-flat major':'Ab','g# major':'Ab','g-sharp major':'Ab',
+  'eb major':'Eb','e-flat major':'Eb','d# major':'Eb','d-sharp major':'Eb',
+  'bb major':'Bb','b-flat major':'Bb','a# major':'Bb','a-sharp major':'Bb',
+  'f major':'F',
+  'a minor':'Am','e minor':'Em','b minor':'Bm','f# minor':'F#m','f-sharp minor':'F#m',
+  'c# minor':'C#m','c-sharp minor':'C#m','g# minor':'G#m','g-sharp minor':'G#m',
+  'eb minor':'Ebm','e-flat minor':'Ebm','bb minor':'Bbm','b-flat minor':'Bbm',
+  'f minor':'Fm','c minor':'Cm','g minor':'Gm','d minor':'Dm'
+};
+
+// REQ-31: Get 0-11 position of a key string
+function getKeyIndex(keyStr) {
+  if (!keyStr) return -1;
+  const norm = keyStr.toLowerCase().trim();
+  const mapped = ENHARMONIC[norm];
+  if (!mapped) return -1;
+  // strip 'm' for minor lookup
+  const root = mapped.replace('m','');
+  // Map root to index
+  const majorRoots = ['C','G','D','A','E','B','F#','Db','Ab','Eb','Bb','F'];
+  return majorRoots.indexOf(root.replace('♯','#').replace('♭','b'));
+}
+
+// Build SVG wedge path for a circle segment
+function wedgePath(cx, cy, r1, r2, startAngle, endAngle) {
+  const toRad = a => (a - 90) * Math.PI / 180;
+  const x1 = cx + r1 * Math.cos(toRad(startAngle));
+  const y1 = cy + r1 * Math.sin(toRad(startAngle));
+  const x2 = cx + r2 * Math.cos(toRad(startAngle));
+  const y2 = cy + r2 * Math.sin(toRad(startAngle));
+  const x3 = cx + r2 * Math.cos(toRad(endAngle));
+  const y3 = cy + r2 * Math.sin(toRad(endAngle));
+  const x4 = cx + r1 * Math.cos(toRad(endAngle));
+  const y4 = cy + r1 * Math.sin(toRad(endAngle));
+  return `M${x1},${y1} L${x2},${y2} A${r2},${r2} 0 0,1 ${x3},${y3} L${x4},${y4} A${r1},${r1} 0 0,0 ${x1},${y1}Z`;
+}
+
+function renderCircleOfFifths(analysisData) {
+  const container = document.getElementById('cof-svg-container');
+  const tonicIdx = getKeyIndex(analysisData.key || '');
+
+  // Collect modulation targets
+  const modTargets = new Set();
+  (analysisData.modulations || []).forEach(m => {
+    const idx = getKeyIndex(m.to || '');
+    if (idx >= 0) modTargets.add(idx);
+  });
+
+  // Collect chord roots from harmony — highlight related keys
+  const relatedIdx = new Set();
+  (analysisData.harmony || []).forEach(row => {
+    const chord = (row.chord || '').toLowerCase();
+    // Extract root note from chord string
+    const match = chord.match(/([a-g][#b♯♭]?)/);
+    if (match) {
+      const idx = getKeyIndex(match[1]);
+      if (idx >= 0 && idx !== tonicIdx) relatedIdx.add(idx);
+    }
+  });
+
+  const SIZE = 340, cx = SIZE/2, cy = SIZE/2;
+  const R_OUTER = 155, R_MID = 108, R_INNER = 65, R_LABEL_OUTER = 133, R_LABEL_INNER = 87;
+  const GAP = 1.5; // degrees gap between segments
+
+  let paths = '';
+  let labels = '';
+
+  for (let i = 0; i < 12; i++) {
+    const startAngle = i * 30 + GAP/2;
+    const endAngle   = (i+1) * 30 - GAP/2;
+    const midAngle   = i * 30 + 15;
+    const midRad     = (midAngle - 90) * Math.PI / 180;
+
+    // Determine colours
+    let outerFill, innerFill;
+    if (i === tonicIdx) {
+      outerFill = 'var(--rust)'; innerFill = 'rgba(139,58,26,0.25)';
+    } else if (modTargets.has(i)) {
+      outerFill = 'var(--purple)'; innerFill = 'rgba(92,61,122,0.2)';
+    } else if (relatedIdx.has(i)) {
+      outerFill = 'var(--gold)'; innerFill = 'rgba(184,134,11,0.2)';
+    } else {
+      outerFill = 'rgba(200,191,170,0.45)'; innerFill = 'rgba(200,191,170,0.2)';
+    }
+
+    // Outer major segment
+    paths += `<path d="${wedgePath(cx,cy,R_MID,R_OUTER,startAngle,endAngle)}"
+      fill="${outerFill}" stroke="var(--cream)" stroke-width="1.5"
+      data-key="${COF_MAJOR[i]}" data-type="major" data-idx="${i}"
+      class="cof-seg" style="cursor:pointer"/>`;
+
+    // Inner minor segment
+    paths += `<path d="${wedgePath(cx,cy,R_INNER,R_MID,startAngle,endAngle)}"
+      fill="${innerFill}" stroke="var(--cream)" stroke-width="1.5"
+      data-key="${COF_MINOR[i]}" data-type="minor" data-idx="${i}"
+      class="cof-seg" style="cursor:pointer"/>`;
+
+    // Major key label
+    const lxO = cx + R_LABEL_OUTER * Math.cos(midRad);
+    const lyO = cy + R_LABEL_OUTER * Math.sin(midRad);
+    const labelColour = (i === tonicIdx || modTargets.has(i) || relatedIdx.has(i)) ? 'var(--cream)' : 'var(--ink)';
+    labels += `<text x="${lxO}" y="${lyO}" text-anchor="middle" dominant-baseline="central"
+      font-family="Cormorant Garamond, serif" font-size="13" font-weight="500"
+      fill="${labelColour}" style="pointer-events:none">${COF_MAJOR[i]}</text>`;
+
+    // Minor key label
+    const lxI = cx + R_LABEL_INNER * Math.cos(midRad);
+    const lyI = cy + R_LABEL_INNER * Math.sin(midRad);
+    labels += `<text x="${lxI}" y="${lyI}" text-anchor="middle" dominant-baseline="central"
+      font-family="Cormorant Garamond, serif" font-size="10" font-style="italic"
+      fill="var(--ink-muted)" style="pointer-events:none">${COF_MINOR[i]}</text>`;
+  }
+
+  // Centre circle
+  paths += `<circle cx="${cx}" cy="${cy}" r="${R_INNER}" fill="rgba(245,240,232,0.8)" stroke="var(--border)" stroke-width="1"/>`;
+  labels += `<text x="${cx}" y="${cy-8}" text-anchor="middle" font-family="Cormorant Garamond,serif" font-size="28" fill="var(--ink)" opacity="0.15" style="pointer-events:none">𝄞</text>`;
+
+  container.innerHTML = `<svg viewBox="0 0 ${SIZE} ${SIZE}" xmlns="http://www.w3.org/2000/svg">${paths}${labels}</svg>`;
+
+  // REQ-14: Tooltip on hover
+  const tooltip = document.getElementById('cof-tooltip');
+  container.querySelectorAll('.cof-seg').forEach(seg => {
+    seg.addEventListener('mouseenter', e => {
+      const keyName = seg.dataset.key;
+      const idx = parseInt(seg.dataset.idx);
+      let rel = '';
+      if (idx === tonicIdx) rel = ' — Tonic';
+      else if (modTargets.has(idx)) rel = ' — Modulation target';
+      else if (relatedIdx.has(idx)) rel = ' — Related chord';
+      tooltip.textContent = keyName + rel;
+      tooltip.style.display = 'block';
+    });
+    seg.addEventListener('mousemove', e => {
+      tooltip.style.left = (e.clientX + 14) + 'px';
+      tooltip.style.top  = (e.clientY - 28) + 'px';
+    });
+    seg.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
+  });
+}
+
+// ================================================================
+// EXAMPLES & STATE
+// ================================================================
+const EXAMPLES = {
+  ode:
+`X:1\nT:Ode to Joy\nM:4/4\nL:1/8\nK:C\nE E F G | G F E D | C C D E | E3 D2 |\nE E F G | G F E D | C C D E | D3 C2 |`,
+  greensleeves:
+`X:1\nT:Greensleeves\nM:3/4\nL:1/8\nK:Amin\nA2 | c3 B A2 | F4 D2 | E3 F G2 | E6 |\nE2 | A3 B c2 | e4 d2 | c3 B A2 | ^G6 |`,
+  minuet:
+`X:1\nT:Minuet in G (Bach)\nM:3/4\nL:1/8\nK:G\nD2 | G2 A2 B2 | c2 d2 e2 | d4 B2 | A6 |\nc2 B2 A2 | B2 c2 d2 | e3 d c2 | d6 |`,
+  sospiro:
+`X:1\nT:Un Sospiro — Liszt\nM:4/4\nL:1/8\nK:Db\nf4 e2 d2 | c2 B2 A2 G2 | F4 E2 D2 | C8 |\nf4 e2 d2 | c2 B2 A2 F2 | G6 E2 | F8 |`
+};
+
+let currentTab = 'text';
+let imgBase64 = null, imgType = null;
+
+function switchTab(tab) {
+  currentTab = tab;
+  ['text','image','song'].forEach(t => {
+    document.getElementById('tab-'+t).classList.toggle('active', t === tab);
+    document.getElementById('panel-'+t).classList.toggle('active', t === tab);
+  });
+}
+function loadExample(key) { document.getElementById('melody-input').value = EXAMPLES[key]; switchTab('text'); }
+function loadSong(name)    { document.getElementById('song-input').value = name; switchTab('song'); }
+
+// ================================================================
+// IMAGE HANDLING
+// ================================================================
+function handleImageSelect(e) { const f = e.target.files[0]; if (f) readImage(f); }
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('upload-zone').classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')) readImage(f);
+}
+function readImage(file) {
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const url = ev.target.result;
+    imgBase64 = url.split(',')[1];
+    imgType = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+    document.getElementById('preview-img').src = url;
+    document.getElementById('image-preview').style.display = 'block';
+  };
+  reader.readAsDataURL(file);
+}
+function clearImage() {
+  imgBase64 = null; imgType = null;
+  document.getElementById('score-image').value = '';
+  document.getElementById('image-preview').style.display = 'none';
+  document.getElementById('preview-img').src = '';
+}
+
+// ================================================================
+// SYSTEM PROMPT — REQ-25, REQ-26, REQ-27, REQ-29
+// ================================================================
+const SYS = `You are an expert music theorist and pianist specialising in classical and late-Romantic harmony (Bach through Brahms/Liszt). You analyse melodies and provide harmonisation guidance for a Grade 8 / diploma-level pianist who wants to improvise classical accompaniments.
+
+CRITICAL: Your entire response must be a single valid JSON object — no markdown fences, no prose outside the JSON, no preamble.
+
+Required JSON structure (ALL fields mandatory):
+{
+  "key": "C major",
+  "mode": "major",
+  "modulations": [
+    { "to": "G major", "bar": "bar 9", "pivot": "IV in C becomes I in G" }
+  ],
+  "cadences": [
+    { "type": "Perfect Authentic Cadence", "location": "bar 8", "chords": "V7–I", "detail": "Strong close; soprano descends 2–1 over dominant seventh resolving to tonic" }
+  ],
+  "harmony": [
+    { "phrase": "Bar 1", "chord": "I (C)", "bass": "C", "function": "Tonic, stable opening" },
+    { "phrase": "Bar 2", "chord": "V (G)", "bass": "G", "function": "Dominant, forward motion" }
+  ],
+  "approach": "Two or three sentences: left-hand patterns, texture, pacing, stylistic character for improvisation.",
+  "voiceleading": "Two or three sentences: specific voice-leading advice — inversions for flowing bass, avoiding parallel 5ths/8ths, suspensions, smooth chord connections.",
+  "notationABC": "X:1\\nT:Sample Harmonised Excerpt\\nM:4/4\\nL:1/8\\nK:C\\n%%MIDI program 0\\n[CEG]4 [DFA]4 | [EGB]4 [FAC]4 |"
+}
+
+Guidelines for notationABC:
+- Provide 4–8 bars of the melody with chords notated as ABC stacked note groups [ ]
+- Use the correct K: key signature matching your analysis
+- Include the T: title as 'Sample Harmonised Excerpt'
+- Chord notes in [ ] go bass-to-soprano
+- Keep it simple enough to render cleanly
+
+Music theory guidelines:
+- Harmonise every bar or half-bar as appropriate
+- Use Roman numeral harmony; include secondary dominants, suspensions, passing tones
+- Suggest first/second inversions where they improve the bass line
+- Note cadential 6/4s, passing 6/4s, Neapolitan (bII6) or augmented-sixth chords where idiomatic
+- Match harmonic idiom to period/style (Bach = four-part chorale; Liszt/Romantic = richer chromatic harmony)
+- Absolutely no jazz voicings or extensions
+- If given an image: read clef, key signature, time signature and every accidental carefully`;
+
+// ================================================================
+// MAIN ANALYSE FUNCTION
+// ================================================================
+async function analyse() {
+  const btn      = document.getElementById('analyse-btn');
+  const btnText  = document.getElementById('btn-text');
+  const errorBox = document.getElementById('error-box');
+  const status   = document.getElementById('status-msg');
+  const results  = document.getElementById('results');
+
+  // Build user message content per tab
+  let content;
+  if (currentTab === 'image') {
+    if (!imgBase64) { showError('Please upload a photo of your score first.'); return; }
+    content = [
+      { type: 'image', source: { type: 'base64', media_type: imgType, data: imgBase64 } },
+      { type: 'text', text: 'Analyse the melody in this score image and provide harmonisation. Read key signature, time signature and all notes carefully.' }
+    ];
+  } else if (currentTab === 'song') {
+    // REQ-27: Song name mode — recall from knowledge
+    const name = document.getElementById('song-input').value.trim();
+    if (!name) { showError('Please enter a song name first.'); return; }
+    content = `From your musical knowledge, recall the main melody of "${name}". Analyse it and provide harmonisation as if you had been given the ABC notation. Use the correct key, time signature, and melody notes as you know them.`;
+  } else {
+    const melody = document.getElementById('melody-input').value.trim();
+    if (!melody) { showError('Please enter a melody first.'); return; }
+    content = `Analyse this melody and provide harmonisation:\n\n${melody}`;
+  }
+
+  // Loading state
+  btn.classList.add('loading');
+  btn.disabled = true;
+  btnText.textContent = 'Analysing';
+  errorBox.style.display = 'none';
+  results.style.display = 'none';
+  document.getElementById('notation-section').style.display = 'none';
+  status.textContent = 'Sending to Claude…';
+
+  try {
+    status.textContent = 'Analysing harmony and cadences…';
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 3000,    // REQ-28: increased for notationABC
+        system: SYS,
+        messages: [{ role: 'user', content }]
+      })
+    });
+
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try { const e = await res.json(); msg = e?.error?.message || msg; } catch(_){}
+      throw new Error('API error: ' + msg);
+    }
+
+    const data = await res.json();
+    if (data.type === 'error') throw new Error('API error: ' + (data.error?.message || 'Unknown'));
+
+    const raw = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+    if (!raw.trim()) throw new Error('Empty response — please try again.');
+
+    // REQ-39: robust extraction using indexOf/lastIndexOf
+    const start = raw.indexOf('{');
+    const end   = raw.lastIndexOf('}');
+    if (start === -1 || end === -1 || end < start) throw new Error('No JSON in response — please try again.');
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw.slice(start, end + 1));
+    } catch(pe) {
+      console.error('Parse error. Raw:\n', raw);
+      throw new Error('Could not parse analysis — please try again. (' + pe.message + ')');
+    }
+
+    status.textContent = '';
+    renderResults(parsed);
+
+  } catch(err) {
+    status.textContent = '';
+    showError(err.message || 'An unexpected error occurred.');
+  } finally {
+    btn.classList.remove('loading');
+    btn.disabled = false;
+    btnText.innerHTML = 'Analyse &amp; Harmonise';
+  }
+}
+
+// ================================================================
+// RENDER RESULTS
+// ================================================================
+function renderResults(d) {
+  // Key & Mode
+  document.getElementById('res-key').textContent = d.key || '—';
+  document.getElementById('res-mode').textContent = d.mode ? d.mode.charAt(0).toUpperCase()+d.mode.slice(1) : '';
+
+  // Modulations
+  const modEl = document.getElementById('res-modulations');
+  if (d.modulations && d.modulations.length > 0) {
+    modEl.innerHTML =
+      `<div class="mod-list">${d.modulations.map(m => `<div class="mod-pill">${h(m.to)}<span>${h(m.bar)}</span></div>`).join('')}</div>
+       <div style="margin-top:12px;font-size:14px;color:var(--ink-muted);font-style:italic;">
+         ${d.modulations.map(m=>`<div style="margin-bottom:6px;"><strong style="color:var(--ink-light)">${h(m.to)}</strong> at ${h(m.bar)} — ${h(m.pivot)}</div>`).join('')}
+       </div>`;
+  } else {
+    modEl.innerHTML = '<em style="color:var(--ink-muted);font-size:15px;">No significant modulations</em>';
+  }
+
+  // Circle of Fifths
+  renderCircleOfFifths(d);
+
+  // Cadences
+  const cadEl = document.getElementById('res-cadences');
+  cadEl.innerHTML = d.cadences && d.cadences.length > 0
+    ? d.cadences.map(c => `
+        <div class="cadence-item">
+          <div>
+            <div class="cadence-type">${h(c.type)}</div>
+            <div style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--gold);margin-top:3px;">${h(c.chords)}</div>
+            <div style="font-size:13px;color:var(--ink-muted);margin-top:2px;font-style:italic;">${h(c.location)}</div>
+          </div>
+          <div class="cadence-detail">${h(c.detail)}</div>
+        </div>`).join('')
+    : '<em style="color:var(--ink-muted);">No cadences identified</em>';
+
+  // Harmony table
+  document.getElementById('res-harmony').innerHTML = d.harmony && d.harmony.length > 0
+    ? d.harmony.map(r => `
+        <tr>
+          <td style="font-style:italic;color:var(--ink-muted);">${h(r.phrase)}</td>
+          <td><span class="chord-sym">${h(r.chord)}</span></td>
+          <td><span class="bass-note">${h(r.bass)}</span></td>
+          <td style="font-size:14px;color:var(--ink-light);">${h(r.function)}</td>
+        </tr>`).join('')
+    : '<tr><td colspan="4" style="font-style:italic;color:var(--ink-muted);">No harmony data returned</td></tr>';
+
+  // Music notation — REQ-18 through REQ-24
+  renderNotation(d.notationABC);
+
+  // Prose
+  document.getElementById('res-approach').innerHTML    = prose(d.approach    || '');
+  document.getElementById('res-voiceleading').innerHTML = prose(d.voiceleading || '');
+
+  const el = document.getElementById('results');
+  el.style.display = 'block';
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ================================================================
+// NOTATION RENDERING — REQ-17 through REQ-24
+// ================================================================
+function renderNotation(abcStr) {
+  const section   = document.getElementById('notation-section');
+  const container = document.getElementById('notation-container');
+  const fallback  = document.getElementById('notation-fallback');
+
+  container.innerHTML = '';
+  fallback.style.display = 'none';
+
+  // REQ-30: optional-safe — skip gracefully if missing
+  if (!abcStr || !abcStr.trim()) {
+    section.style.display = 'none';
+    return;
+  }
+
+  section.style.display = 'block';
+
+  // REQ-24: graceful degradation if ABC.js CDN unavailable
+  if (typeof ABCJS === 'undefined') {
+    fallback.textContent = 'Music notation unavailable — ABC.js library could not be loaded.';
+    fallback.style.display = 'block';
+    return;
+  }
+
+  // REQ-20: render using ABCJS.renderAbc
+  // REQ-22: full try/catch — no crash on bad ABC
+  try {
+    ABCJS.renderAbc('notation-container', abcStr, {
+      responsive: 'resize',
+      staffwidth: 680,
+      scale: 1.0,
+      paddingleft: 0,
+      paddingright: 0,
+      paddingtop: 10,
+      paddingbottom: 10,
+      add_classes: true,
+      jsPrint: false,
+      print: false,
+    });
+    // If ABCJS rendered but produced no SVG (invalid ABC), show fallback
+    if (!container.querySelector('svg')) {
+      fallback.textContent = 'Could not render notation for this piece — the ABC output may be malformed.';
+      fallback.style.display = 'block';
+    }
+  } catch(e) {
+    console.warn('ABCJS render error:', e);
+    fallback.textContent = 'Notation rendering encountered an error: ' + e.message;
+    fallback.style.display = 'block';
+  }
+}
+
+// ================================================================
+// HELPERS
+// ================================================================
+function h(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function prose(text) {
+  return h(text).replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\*(.*?)\*/g,'<em>$1</em>');
+}
+function showError(msg) {
+  const el = document.getElementById('error-box');
+  el.textContent = msg;
+  el.style.display = 'block';
+}
+</script>
+</body>
+</html>
